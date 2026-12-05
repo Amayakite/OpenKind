@@ -288,15 +288,26 @@ final class AppModel {
     }
 
     /// Types macOS says the app can open but that open elsewhere now.
-    func supportedButNotDefault(for app: URL) -> [FileAssociation] {
-        var support: [String: Bool] = [:]
-        return availableTypes(for: app).filter { item in
-            guard let type = item.type, item.isRegistered, !item.isHandled(by: app) else { return false }
-            if let known = support[type.identifier] { return known }
-            let result = Associations.candidates(for: type).contains { Associations.sameApp($0, app) }
-            support[type.identifier] = result
+    func supportedButNotDefault(for app: URL) async -> [FileAssociation] {
+        let available = availableTypes(for: app).filter { $0.isRegistered && !$0.isHandled(by: app) }
+        let supported = await Self.support(of: app, for: available)
+        return available.filter { supported.contains($0.ext) }
+    }
+
+    /// The extensions among `items` that macOS lists `app` as able to open.
+    /// Launch Services is asked once per system type, off the main thread.
+    nonisolated static func support(of app: URL, for items: [FileAssociation]) async -> Set<String> {
+        await Task.detached(priority: .userInitiated) {
+            var byType: [String: Bool] = [:]
+            var result = Set<String>()
+            for item in items {
+                guard let type = item.type else { continue }
+                let supported = byType[type.identifier] ?? Associations.candidates(for: type).contains { Associations.sameApp($0, app) }
+                byType[type.identifier] = supported
+                if supported { result.insert(item.ext) }
+            }
             return result
-        }
+        }.value
     }
 
     // MARK: Choosing apps

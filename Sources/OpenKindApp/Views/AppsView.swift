@@ -117,9 +117,10 @@ private struct AppDetail: View {
         }
         .task(id: "\(app.url.path)|\(model.revision)") {
             loadingSupported = true
-            // Yield so the header draws before Launch Services is queried for every type.
-            await Task.yield()
-            supported = model.supportedButNotDefault(for: app.url)
+            let found = await model.supportedButNotDefault(for: app.url)
+            // Another app may have been selected meanwhile.
+            guard !Task.isCancelled else { return }
+            supported = found
             loadingSupported = false
         }
     }

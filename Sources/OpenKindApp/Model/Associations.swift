@@ -2,7 +2,7 @@ import AppKit
 import OpenKindCore
 import UniformTypeIdentifiers
 
-struct FileAssociation: Identifiable, Hashable {
+struct FileAssociation: Identifiable, Hashable, Sendable {
     let ext: String
     let type: UTType?
     let appURL: URL?
@@ -35,7 +35,7 @@ struct FileAssociation: Identifiable, Hashable {
     }
 }
 
-struct SchemeAssociation: Identifiable, Hashable {
+struct SchemeAssociation: Identifiable, Hashable, Sendable {
     let scheme: String
     let appURL: URL?
     let isCustom: Bool

@@ -50,7 +50,7 @@ struct BatchAssociationView: View {
             footer.padding(.horizontal, 20).padding(.vertical, 12)
         }
         .frame(minWidth: 600, idealWidth: 680, minHeight: 520, idealHeight: 620)
-        .task { load() }
+        .task { await load() }
         .alert(L("更改默认应用？", "Change default apps?"), isPresented: $confirm) {
             Button(L("取消", "Cancel"), role: .cancel) {}
             Button(L("更改", "Change")) { apply() }
@@ -187,22 +187,12 @@ struct BatchAssociationView: View {
         .font(.system(size: 12))
     }
 
-    private func load() {
-        loading = true
-        var support: [String: Bool] = [:]
-        items = model.availableTypes(for: app).map { file in
-            var supported = false
-            if let type = file.type {
-                if let known = support[type.identifier] {
-                    supported = known
-                } else {
-                    supported = Associations.candidates(for: type).contains { Associations.sameApp($0, app) }
-                    support[type.identifier] = supported
-                }
-            }
-            return BatchItem(file: file, supported: supported)
-        }
-        .sorted { $0.supported != $1.supported ? $0.supported : $0.file.ext < $1.file.ext }
+    private func load() async {
+        loading = items.isEmpty
+        let files = model.availableTypes(for: app)
+        let supported = await AppModel.support(of: app, for: files)
+        items = files.map { BatchItem(file: $0, supported: supported.contains($0.ext)) }
+            .sorted { $0.supported != $1.supported ? $0.supported : $0.file.ext < $1.file.ext }
         loading = false
     }
 
@@ -214,10 +204,8 @@ struct BatchAssociationView: View {
                 results[ext] = ok
                 selected.remove(ext)
             }
-            // Pick up the new current apps; keep the per-row results.
-            let kept = results
-            load()
-            results = kept
+            // Pick up the new current apps; the per-row results stay.
+            await load()
         }
     }
 }

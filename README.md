@@ -2,72 +2,77 @@
 
 # OpenKind
 
-一个轻巧的 macOS 默认应用管理工具。按文件类型找到当前的打开方式，或按应用查看它负责的文件类型。
+[English](README.en.md) · [更新日志](CHANGELOG.md)
 
-OpenKind is a native macOS default-app manager. Browse file types and installed apps, and manually set one or several file associations. It supports English and Simplified Chinese and can follow the system language. Download the DMG from Releases and drag OpenKind into Applications.
+一个原生的 macOS 默认应用管理工具。看清每种文件、每种链接由哪个应用打开，批量更改，随时撤销。
 
 ## 功能
 
-- 按文件扩展名、文件类型和应用名称搜索，并按文档、表格、图片等分类筛选。
-- 查看系统当前的默认应用，并从系统推荐的候选应用中选择；也可以手动选择其他应用。
-- 发现常见“应用程序”目录里的已安装应用，包括尚未关联任何类型的应用；也可以手动添加其他位置的应用。按应用查看它当前默认打开的格式。
-- 添加自定义扩展名；刷新以读取在访达或其他工具中作出的更改。
-- 按应用勾选多个文件类型并批量设置默认关联，可筛选系统识别支持的类型。
-- 支持跟随系统语言，或在“设置”中手动选择简体中文和 English。
+- **文件类型**：按分类浏览常见扩展名，搜索扩展名、类型或应用；按“未设置 / 系统未登记 / 自定义”筛选；多选后一次更改默认应用。
+- **检查器**：显示系统类型标识、共享同一系统类型的扩展名，以及 macOS 列出的全部打开方式，一键设为默认。
+- **应用**：每个应用默认打开的类型和链接，以及“可以打开但不是默认”的类型；用“关联文件类型…”为一个应用批量勾选类型。
+- **链接协议**：`mailto:`、`http:`、`https:`、`ssh:`、`ftp:`、`tel:`、`facetime:` 等，也可以添加自定义协议。
+- **变更记录与撤销**：每次更改都记下原来的应用；逐项或整批撤销。之后在别处又改过的项目会被跳过并说明原因。
+- **备份与恢复**：导出为 JSON；导入时先列出差异，确认后再恢复。应用换了位置或在另一台 Mac 上，按 bundle identifier 找回。
+- **应用内更新**：每天最多检查一次 GitHub 正式版本；下载后校验 SHA-256，由安装程序替换并重新打开 OpenKind。
+- 回到 OpenKind 时自动读取在访达“显示简介”中作出的更改；支持简体中文和 English。
 
-文件类型列表由内置常见扩展名和用户手动添加的扩展名组成，**不是系统全部文件类型的完整清单**。应用页扫描本机常见应用程序目录，也加入已有默认关联和手动添加的应用；不会扫描每个磁盘，因此并非全部应用。应用页的默认关联数量只统计上述文件类型列表。实际兼容性取决于应用本身；更改时系统可能要求确认。
+### 快捷键
 
-## 下载
+| 操作 | 快捷键 |
+| --- | --- |
+| 更改所选项目的默认应用 | ⌘E |
+| 撤销上次更改 | ⌥⌘Z |
+| 添加文件类型 / 链接协议 / 应用 | ⌘N / ⇧⌘N / ⌥⌘N |
+| 导入 / 导出备份 | ⌘O / ⇧⌘E |
+| 重新读取 | ⌘R |
+| 文件类型 / 应用 / 链接协议 / 变更记录 | ⌘1 / ⌘2 / ⌘3 / ⌘4 |
+| 显示或隐藏检查器 | ⌃⌘I |
+| 设置 | ⌘, |
 
-从 [GitHub Releases](https://github.com/Amayakite/OpenKind/releases) 下载 macOS 通用版本。打开 DMG 后将 OpenKind 拖入“应用程序”；也提供备用 ZIP。发布包支持 Apple Silicon 和 Intel，要求 macOS 14 或更高版本。应用尚未经过 Apple 公证，首次打开可能需要系统确认。
+在表格中双击一行也会打开应用选择器；右键可以在访达中显示应用、拷贝扩展名或移除自定义项目。
 
-## 运行与构建
+## 下载与安装
 
-要求 macOS 14 或更新版本，以及安装 Swift 的 Xcode 或 Apple Command Line Tools。默认构建针对本机架构；可按[发布说明](docs/RELEASING.md)构建通用版本。所有构建尚未签发 Developer ID 签名或 Apple 公证。
+从 [GitHub Releases](https://github.com/Amayakite/OpenKind/releases) 下载 `OpenKind-vX.Y.Z-macOS-universal.dmg`，打开后双击“Install OpenKind”。安装程序会退出正在运行的旧版本、替换后重新打开。也可以下载 ZIP，把其中的 OpenKind.app 拖进“应用程序”。
+
+- 要求 macOS 14 或更高版本，Apple 芯片与 Intel 通用。
+- 应用使用临时签名，尚未经过 Apple 公证；首次打开如被拦截，请在访达中右键选择“打开”。
+- 从 0.7.0 起，之后的版本可以在 OpenKind 中“检查更新…”直接安装。
+
+## 须知
+
+- 文件类型列表由内置常见扩展名和你添加的扩展名组成，**不是系统全部类型的清单**。应用页扫描常见的“应用程序”目录，加上已有默认关联和手动添加的应用，不会扫描整个磁盘。
+- 多个扩展名可能共享同一个系统类型（如 `.jpg` 和 `.jpeg`），更改其中一个会一起改变，OpenKind 会提前提示并在记录中注明。
+- macOS 无法“清除”默认应用，所以把原本未设置的类型设为某个应用后，这一项不能撤销。
+- 更改 `http` 或 `https` 时，macOS 会请你确认默认浏览器；拒绝后 OpenKind 会显示未完成。
+- 应用能否真正打开某种文件取决于应用本身。选择 macOS 没有列出的应用时，OpenKind 会提醒你。
+
+## 隐私
+
+OpenKind 通过 `NSWorkspace` 和 `UTType` 读取、修改当前用户的默认应用，每次修改后重新读取确认。自定义类型、手动添加的应用和设置保存在本机偏好设置中；变更记录保存在 `~/Library/Application Support/OpenKind/history.json`。唯一的联网请求是检查更新（访问 GitHub API，可在设置中关闭），不会上传任何数据。
+
+为保留早期版本的设置，bundle identifier 仍为 `local.default-app-manager`。
+
+## 构建
+
+需要 macOS 14 以及带 Swift 的 Xcode 或 Command Line Tools。
 
 ```sh
-# 验证扩展名处理和分类逻辑
-swift run OpenKindChecks
-
-# 构建 build/OpenKind.app
-./scripts/build-app.sh
-
-# 打开应用
+swift run OpenKindChecks        # 核心逻辑检查
+./scripts/build-app.sh          # 构建 build/OpenKind.app 和 build/Install OpenKind.app
 open build/OpenKind.app
 ```
 
-首次打开本地构建应用时，macOS 可能要求你在“隐私与安全性”中确认。要安装到本机，可将构建出的应用拖进“应用程序”。
-
-## 批量关联文件类型
-
-在“应用”页选择程序，点击“关联文件类型…”。列表默认显示 macOS 识别该应用支持的类型；可搜索、按分类筛选，逐项勾选、全选当前列表或选中当前列表中系统识别的类型。打开“显示其他类型”后，全选也会包含当前列表中系统未声明支持的类型；确认时会显示其数量，实际能否打开取决于应用和 macOS。确认后逐项设置；如中途失败或停止，已完成的更改会保留。多个扩展名可能共享系统类型，更改一项也可能影响其他扩展名。
-
-### Language / 语言
-
-Open **Settings → Display language** to choose Follow system, 简体中文 or English. Changes apply immediately. macOS-provided application names and file-type descriptions may follow the operating system language.
-
-在侧栏“设置 → 显示语言”选择跟随系统、简体中文或 English，界面立即切换。系统提供的应用名称和文件类型描述可能仍使用操作系统语言。
-
-## 工作原理与隐私
-
-OpenKind 通过 macOS `NSWorkspace` 和 `UTType` 读取、修改当前用户的默认应用；修改后重新读取并检查结果。自定义扩展名和手动添加的应用路径保存在本机偏好设置中。应用不需要联网，没有后台常驻服务，也不会在启动时自动修改默认设置。
-
-为继承早期原型的自定义扩展名，本项目目前保留 bundle identifier `local.default-app-manager`。如要更换标识符，需要考虑偏好数据迁移。
+通用版本、打包和发布见 [docs/RELEASING.md](docs/RELEASING.md)；设计说明见 [docs/REDESIGN-0.7.md](docs/REDESIGN-0.7.md)。
 
 ## 项目结构
 
-- `Sources/OpenKindCore`：扩展名目录、分类和输入校验。
-- `Sources/OpenKindApp`：SwiftUI 界面与系统默认应用操作。
-- `Sources/OpenKindChecks`：无需完整 Xcode 的核心逻辑检查。
-- `Assets/AppIcon.icns` 和 `Assets/AppIcon.png`：应用图标和预览；`scripts/make-icon.swift` 可重新生成图标集。
-- `scripts/build-app.sh`：构建并本地签名应用包。
-- `.github/workflows/`：macOS 持续集成和标签触发的自动发布。
-- `docs/RELEASING.md`：版本发布方法。
-- `docs/FILE-TYPES.md`：文件扩展名分类和数据来源。
-
-## 限制与后续方向
-
-当前不提供 URL 协议管理或持久化的配置备份。应用声明、系统候选和真实支持能力并不完全相同；类型列表和应用发现也不保证覆盖全部内容。自定义格式是否可以关联，取决于系统识别和目标应用支持情况。修改应用关联可能影响共享同一系统内容类型的其他扩展名，具体由 macOS 决定。
+- `Sources/OpenKindCore`：扩展名与协议目录、变更记录与撤销判断、备份与恢复计划、发布信息解析。不依赖界面，可单独检查。
+- `Sources/OpenKindApp`：SwiftUI 界面（`Views/`）、数据模型与 Launch Services 读写（`Model/`）、更新（`Update/`）。
+- `Sources/OpenKindInstaller`：“Install OpenKind”安装程序。
+- `Sources/OpenKindChecks`：无需 Xcode 测试框架的核心逻辑检查。
+- `scripts/`：构建、打包和图标生成；`.github/workflows/`：CI 与发布。
 
 ## 许可
 

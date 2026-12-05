@@ -1,28 +1,76 @@
 # 构建与发布
 
-推送分支或创建 PR 会运行 CI 检查。Release 工作流可以在 Actions 页手动运行：这只构建、验证并上传短期构建产物，不创建 Release。
+OpenKind 用 GitHub Actions 做两件事：
 
-要正式发布：
+- `.github/workflows/ci.yml`：每次 push 和 pull request 都运行核心检查，构建通用版 OpenKind.app 与“Install OpenKind.app”，验证架构和签名，并用 `dry-run` 打包，上传 7 天的构建产物。
+- `.github/workflows/release.yml`：推送 `v*` 标签后重新构建、打包，生成 `SHA256SUMS.txt`，以 `CHANGELOG.md` 中对应小节为说明创建或更新 GitHub Release。
+
+## 版本号
+
+仓库根目录的 [`VERSION`](../VERSION) 是唯一来源，格式为 `X.Y.Z`。`scripts/build-app.sh` 用它写入两个应用的 `CFBundleShortVersionString`；`CFBundleVersion` 默认取提交数，发布时取工作流运行编号。
+
+标签去掉 `v` 和预发布后缀后必须等于 `VERSION`，否则发布会在构建前失败：
+
+| VERSION | 合法标签 |
+| --- | --- |
+| `0.7.0` | `v0.7.0`、`v0.7.0-beta.1` |
+
+带后缀的标签会发布为预发布版本，不会成为 Latest，也不会被应用内更新提供给用户。
+
+## 正常发布
+
+1. 修改 `VERSION`。
+2. 在 [`CHANGELOG.md`](../CHANGELOG.md) 顶部写好 `## [X.Y.Z] - YYYY-MM-DD` 小节，并更新文末的比较链接。
+3. 本机验证：
+
+   ```sh
+   swift run OpenKindChecks
+   OPENKIND_UNIVERSAL=1 ./scripts/build-app.sh
+   ./scripts/package-release.sh dry-run
+   ```
+
+4. 合并到 main 后打标签：
+
+   ```sh
+   git switch main
+   git pull --ff-only
+   git tag -a vX.Y.Z -m "OpenKind X.Y.Z"
+   git push origin vX.Y.Z
+   ```
+
+5. 在 Actions → Release 确认成功，Release 页面应有 DMG、ZIP 和 `SHA256SUMS.txt`。
+
+不要移动或复用已经发布的标签。需要重新上传时，在 Actions → Release → Run workflow 填入已存在的标签：工作流会 checkout 该标签重新构建，覆盖上传文件并更新说明，不会重复创建 Release。
+
+## 产物
+
+- `OpenKind-vX.Y.Z-macOS-universal.dmg`：卷名“Install OpenKind”，只包含“Install OpenKind.app”。安装程序的 Payload 位于 `Install OpenKind.app/Contents/Resources/Payload/OpenKind.app`。
+- `OpenKind-vX.Y.Z-macOS-universal.zip`：单独的 OpenKind.app。
+- `SHA256SUMS.txt`：上面两个文件的 SHA-256。
+
+## 应用内更新如何工作
+
+1. OpenKind 读取 `https://api.github.com/repos/Amayakite/OpenKind/releases/latest`，忽略草稿和预发布，优先选择文件名含 `universal` 的 DMG。
+2. 下载 `SHA256SUMS.txt` 和 DMG，校验 SHA-256。缺少校验文件或不一致时不会安装。
+3. 以只读方式挂载 DMG，确认安装程序的 bundle identifier 为 `local.default-app-manager.installer`，Payload 为 `local.default-app-manager` 且版本与 Release 一致。
+4. 打开安装程序，并通过环境变量传入要替换的那份 OpenKind、挂载点和临时文件夹。安装程序先复制新版本，再退出旧版本并原位替换；失败时恢复旧版本。完成后重新打开 OpenKind，卸载 DMG，删除临时文件夹。
+
+因此发布时**不要改变**：DMG 中的安装程序名称和标识符、Payload 路径、`SHA256SUMS.txt` 文件名，以及资产名中的 `universal`。
+
+### 本机测试更新
+
+用环境变量把更新源指向本地 JSON（格式与 GitHub API 相同），并指定要替换的测试副本：
 
 ```sh
-git switch main
-git pull --ff-only
-git tag v0.4.2
-git push origin v0.4.2
+OPENKIND_UPDATE_FEED=/path/to/latest.json \
+OPENKIND_INSTALL_TARGET=/tmp/OpenKind-test/OpenKind.app \
+  /tmp/OpenKind-test/OpenKind.app/Contents/MacOS/OpenKind
 ```
 
-用实际的新版本号替换上面的例子。标签必须是 `v主版本.次版本.修订版本`，如 `v0.3.0`；`v0.3.0-beta.1` 会自动标为预发布且不会成为 Latest。不要复用或移动已经发布的标签。
+JSON 中 DMG 和 `SHA256SUMS.txt` 的 `browser_download_url` 可以是本地 HTTP 服务（如 `python3 -m http.server`）的地址。
 
-工作流会检查核心逻辑，为 Apple Silicon 和 Intel 分别构建并合并为通用二进制，验证签名和架构，生成包含应用与“应用程序”快捷方式的 DMG、备用 ZIP 与 `SHA256SUMS.txt`，再使用 GitHub 自动生成的说明创建 Release。发布失败时可在 Actions 查看日志并重新运行；如果 Release 已创建，先检查是否留下草稿或已发布版本，避免覆盖已发布文件。
+## 签名与公证
 
-应用目前仅使用临时签名，**没有 Developer ID 签名和 Apple 公证**，macOS 可能阻止或提示首次打开。要做到面向所有用户的顺畅分发，需要另行准备 Apple Developer ID 证书、签名密钥、App Store Connect 凭据及公证流程，本项目当前没有配置这些密钥。
+构建默认使用临时签名（`OPENKIND_SIGN_IDENTITY=-`），**没有 Developer ID 签名和 Apple 公证**，首次打开需要用户确认。设置 `OPENKIND_SIGN_IDENTITY` 为 Developer ID Application 证书名称后，`build-app.sh` 会启用 hardened runtime 和时间戳签名；公证还需另行配置 App Store Connect 凭据，本项目目前没有这些密钥。
 
-本机验证通用包：
-
-```sh
-OPENKIND_UNIVERSAL=1 OPENKIND_VERSION=0.4.1 OPENKIND_BUILD_NUMBER=1 ./scripts/build-app.sh
-lipo build/OpenKind.app/Contents/MacOS/OpenKind -verify_arch arm64 x86_64
-codesign --verify --deep --strict build/OpenKind.app
-```
-
-单独打包现有构建可运行 `./scripts/package-release.sh v0.4.1`，结果位于 `dist/`。在发行包中打开 DMG 并将 OpenKind 拖入“应用程序”；ZIP 是备用下载。
+GitHub 托管的 `macos-15` runner 是 Apple 芯片；通用二进制通过分别为 `arm64` 和 `x86_64` 构建再用 `lipo` 合并得到。
