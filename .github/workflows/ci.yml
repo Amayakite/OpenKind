@@ -1,18 +1,63 @@
 name: CI
+
 on:
   push:
-    branches: ['**']
+    branches: ["**"]
   pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
+
 jobs:
-  build-and-test:
+  build:
+    name: Check, build and package
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          uname -m
+          swift --version
+
+      - name: Check scripts
+        run: for file in scripts/*.sh; do bash -n "$file"; done
+
       - name: Check core logic
-        run: swift run OpenKindChecks
-      - name: Build application
+        run: swift run -c release OpenKindChecks
+
+      - name: Build universal apps
+        env:
+          OPENKIND_UNIVERSAL: "1"
         run: ./scripts/build-app.sh
-      - name: Verify app bundle
-        run: codesign --verify --deep --strict build/OpenKind.app
+
+      - name: Verify apps
+        run: |
+          set -euo pipefail
+          for binary in build/OpenKind.app/Contents/MacOS/OpenKind "build/Install OpenKind.app/Contents/MacOS/OpenKindInstaller"; do
+            lipo "$binary" -verify_arch arm64 x86_64
+          done
+          codesign --verify --deep --strict build/OpenKind.app
+          codesign --verify --deep --strict "build/Install OpenKind.app"
+
+      - name: Package
+        run: ./scripts/package-release.sh dry-run
+
+      - name: Upload build
+        uses: actions/upload-artifact@v7
+        with:
+          name: OpenKind-${{ github.sha }}
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7

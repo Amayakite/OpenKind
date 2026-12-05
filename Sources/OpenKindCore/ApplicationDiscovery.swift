@@ -1,16 +1,18 @@
 import Foundation
 
-public struct DiscoveredApplication: Identifiable, Hashable {
+public struct DiscoveredApplication: Identifiable, Hashable, Sendable {
     public let url: URL
     public let name: String
     public let bundleIdentifier: String?
+    public let version: String?
     public let hasDocumentDeclarations: Bool
     public var id: URL { url }
     public init(url: URL) {
         self.url = url.standardizedFileURL
         let bundle = Bundle(url: url)
         self.bundleIdentifier = bundle?.bundleIdentifier
-        self.name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        self.version = bundle?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        self.name = AppReference.displayName(for: url)
         self.hasDocumentDeclarations = !(bundle?.object(forInfoDictionaryKey: "CFBundleDocumentTypes") as? [[String: Any]] ?? []).isEmpty
     }
 }

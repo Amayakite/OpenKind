@@ -50,7 +50,9 @@ public enum FileCatalog {
         (.other, words("dwg dxf"))
     ]
     private static func words(_ string: String) -> [String] { string.split(separator: " ").map(String.init) }
-    public static var builtIn: [String] { groups.flatMap(\.1) }
+    public static let builtIn: [String] = groups.flatMap(\.1)
+    private static let builtInSet = Set(builtIn)
+    public static func isBuiltIn(_ ext: String) -> Bool { builtInSet.contains(ext) }
     public static func category(for ext: String) -> FileCategory { groups.first { $0.1.contains(ext) }?.0 ?? .other }
     public static func normalize(_ value: String) -> String? {
         let ext = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
@@ -58,6 +60,6 @@ public enum FileCatalog {
         return ext
     }
     public static func all(custom: [String]) -> [String] {
-        Array(Set(builtIn + custom.compactMap(normalize))).sorted()
+        Array(builtInSet.union(custom.compactMap(normalize))).sorted()
     }
 }

@@ -42,3 +42,13 @@ check(groupedAliases == [["htm", "html"], ["vue"]], "group aliases into one syst
 do { _ = try ChangeGrouping.group([aliasProposals[0], ChangeProposal(fileExtension: "html", typeID: "public.html", target: "/Other", current: "/Old")]); fputs("FAIL: conflicting target accepted\n", stderr); exit(1) } catch ChangeGroupingError.conflictingTargets { }
 do { _ = try ChangeGrouping.group([aliasProposals[0], ChangeProposal(fileExtension: "html", typeID: "public.html", target: "/App", current: "/Changed")]); fputs("FAIL: inconsistent state accepted\n", stderr); exit(1) } catch ChangeGroupingError.inconsistentCurrent { }
 print("Association grouping checks passed")
+do {
+    try runHistoryChecks()
+    try runBackupChecks()
+    try runReleaseChecks()
+    runSchemeChecks()
+} catch {
+    fputs("FAIL: \(error)\n", stderr)
+    exit(1)
+}
+print("All OpenKind checks passed")
