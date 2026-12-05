@@ -4,7 +4,7 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [0.7.0]
+## [0.7.0] - 2026-12-05
 
 这是一次以“手动管理”为中心的重新设计：补回 0.6.0 移除 AI 助手后缺失的撤销能力，并加入链接协议、备份和应用内更新。
 
@@ -74,7 +74,7 @@
 - 首个公开版本：按文件类型或按应用查看和更改默认打开方式，添加自定义扩展名。
 - GitHub Actions 自动构建通用版本并发布。
 
-[0.7.0]: https://github.com/Amayakite/OpenKind/compare/v0.6.0...HEAD
+[0.7.0]: https://github.com/Amayakite/OpenKind/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Amayakite/OpenKind/compare/v0.4.1...v0.6.0
 [0.4.1]: https://github.com/Amayakite/OpenKind/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Amayakite/OpenKind/compare/v0.3.0...v0.4.0
