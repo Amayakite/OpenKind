@@ -38,6 +38,8 @@ struct OpenKindCommands: Commands {
         CommandMenu(L("关联", "Associations")) {
             Button(L("更改默认应用…", "Change Default App…")) { model.chooseAppForCurrentSelection() }
                 .keyboardShortcut("e")
+            Button(L("解除应用的默认关联…", "Remove an App’s Defaults…")) { removeDefaults() }
+                .keyboardShortcut("e", modifiers: [.command, .option])
             Button(L("撤销上次更改", "Undo Last Change")) { Task { await model.undoLatest() } }
                 .keyboardShortcut("z", modifiers: [.command, .option])
             Divider()
@@ -54,8 +56,10 @@ struct OpenKindCommands: Commands {
                 .keyboardShortcut("2")
             Button(L("链接协议", "URL Schemes")) { go(.schemes) }
                 .keyboardShortcut("3")
-            Button(L("变更记录", "Change History")) { go(.history) }
+            Button(L("应用指南", "App Guide")) { go(.guide) }
                 .keyboardShortcut("4")
+            Button(L("变更记录", "Change History")) { go(.history) }
+                .keyboardShortcut("5")
             Divider()
         }
         SidebarCommands()
@@ -63,6 +67,7 @@ struct OpenKindCommands: Commands {
 
         CommandGroup(replacing: .help) {
             Button(L("OpenKind 使用说明", "OpenKind Help")) { open("https://github.com/Amayakite/OpenKind#readme") }
+            Button(L("应用指南与使用提示", "App Guide and Tips")) { go(.guide) }
             Button(L("更新内容", "What’s New")) { open("https://github.com/Amayakite/OpenKind/blob/main/CHANGELOG.md") }
             Divider()
             Button(L("报告问题…", "Report an Issue…")) { open("https://github.com/Amayakite/OpenKind/issues/new") }
@@ -77,6 +82,17 @@ struct OpenKindCommands: Commands {
         showMain()
         guard !model.isApplying, model.sheet == nil else { return }
         model.sheet = sheet
+    }
+
+    /// Works on the app selected in Applications, or asks for one.
+    private func removeDefaults() {
+        showMain()
+        guard !model.isApplying, model.sheet == nil else { return }
+        if model.route == .apps, let app = model.appSelection {
+            model.presentReassign(app)
+        } else if let app = ApplicationPicker.choose() {
+            model.presentReassign(app)
+        }
     }
 
     private func go(_ route: Route) {

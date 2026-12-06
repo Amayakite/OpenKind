@@ -22,6 +22,7 @@ final class UpdateController {
         static let automatic = "openkind.update.automatic"
         static let lastCheck = "openkind.update.lastCheck"
         static let skippedVersion = "openkind.update.skippedVersion"
+        static let includeBetas = "openkind.update.includeBetas"
     }
 
     /// How long an automatic check waits after the last one.
@@ -35,6 +36,18 @@ final class UpdateController {
     var automatic = true {
         didSet { defaults.set(automatic, forKey: Keys.automatic) }
     }
+    /// Also offer prereleases, such as 0.8.0-beta.1.
+    var includeBetas = false {
+        didSet {
+            guard includeBetas != oldValue else { return }
+            defaults.set(includeBetas, forKey: Keys.includeBetas)
+            // A beta found earlier no longer counts once betas are off.
+            if !includeBetas, let pending = pendingRelease, pending.version.contains("-") {
+                pendingRelease = nil
+                if !isBusy { phase = .idle }
+            }
+        }
+    }
     private(set) var lastCheck: Date? = nil
     private(set) var skippedVersion: String? = nil
 
@@ -46,6 +59,7 @@ final class UpdateController {
     init() {
         currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
         automatic = defaults.object(forKey: Keys.automatic) as? Bool ?? true
+        includeBetas = defaults.bool(forKey: Keys.includeBetas)
         lastCheck = defaults.object(forKey: Keys.lastCheck) as? Date
         skippedVersion = defaults.string(forKey: Keys.skippedVersion)
     }
@@ -89,7 +103,8 @@ final class UpdateController {
         if userInitiated { phase = .checking }
         checkTask = Task { [weak self] in
             do {
-                let release = try await UpdateFeedClient.latest(currentVersion: self?.currentVersion ?? "0.0.0")
+                let release = try await UpdateFeedClient.latest(currentVersion: self?.currentVersion ?? "0.0.0",
+                                                                includePrereleases: self?.includeBetas ?? false)
                 self?.finishCheck(release: release, userInitiated: userInitiated)
             } catch is CancellationError {
                 return
@@ -164,16 +179,17 @@ final class UpdateController {
 
 enum UpdateFeedClient {
     /// `OPENKIND_UPDATE_FEED` points at another feed URL or a local JSON file, for testing.
-    static var feedURL: URL {
+    static func feedURL(includePrereleases: Bool) -> URL {
         if let override = ProcessInfo.processInfo.environment["OPENKIND_UPDATE_FEED"], !override.isEmpty {
             if override.hasPrefix("/") { return URL(fileURLWithPath: override) }
             if let url = URL(string: override) { return url }
         }
-        return ReleaseFeed.latestURL
+        // GitHub's "latest" never points at a prerelease, so betas read the list.
+        return includePrereleases ? ReleaseFeed.listURL : ReleaseFeed.latestURL
     }
 
-    static func latest(currentVersion: String) async throws -> ReleaseInfo {
-        let url = feedURL
+    static func latest(currentVersion: String, includePrereleases: Bool) async throws -> ReleaseInfo {
+        let url = feedURL(includePrereleases: includePrereleases)
         let data: Data
         if url.isFileURL {
             data = try Data(contentsOf: url)
@@ -192,7 +208,7 @@ enum UpdateFeedClient {
             data = body
         }
         do {
-            return try ReleaseFeed.parse(data)
+            return try ReleaseFeed.parseAny(data, includePrereleases: includePrereleases)
         } catch let error as ReleaseFeedError {
             throw UpdateError.feed(error)
         }

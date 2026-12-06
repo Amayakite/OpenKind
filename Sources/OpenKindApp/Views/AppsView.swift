@@ -4,12 +4,14 @@ import SwiftUI
 
 struct AppsView: View {
     @Environment(AppModel.self) private var model
+    @AppStorage(AppModel.Keys.hideAppsWithoutDocuments) private var hideAppsWithoutDocuments = false
 
     var body: some View {
         @Bindable var model = model
+        let visible = model.visibleApps(hidingAppsWithoutDocuments: hideAppsWithoutDocuments)
         HSplitView {
             List(selection: $model.appSelection) {
-                ForEach(model.visibleApps) { app in
+                ForEach(visible) { app in
                     AppRow(app: app, defaults: model.defaultCount(of: app.url), manual: model.isManual(app.url))
                         .tag(app.url)
                 }
@@ -17,6 +19,9 @@ struct AppsView: View {
             .contextMenu(forSelectionType: URL.self) { urls in
                 if let app = urls.first {
                     Button(L("关联文件类型…", "Associate File Types…")) { model.sheet = .batch(app) }
+                    Button(L("解除关联…", "Remove Defaults…")) { model.presentReassign(app) }
+                        .disabled(model.defaultCount(of: app) == 0 && model.defaultSchemes(of: app).isEmpty)
+                    Divider()
                     Button(L("在访达中显示", "Show in Finder")) { Associations.revealInFinder(app) }
                     if model.isManual(app) {
                         Divider()
@@ -27,7 +32,7 @@ struct AppsView: View {
                 if let app = urls.first { model.sheet = .batch(app) }
             }
             .overlay {
-                if model.visibleApps.isEmpty {
+                if visible.isEmpty {
                     if model.loadingApps {
                         ProgressView(L("正在查找应用…", "Finding apps…"))
                     } else {
@@ -88,6 +93,9 @@ private struct AppDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
+                if let guide = model.guide(for: app) {
+                    guideNote(guide)
+                }
                 section(L("默认打开的文件类型", "Default for File Types"), count: defaults.count,
                         empty: L("在 OpenKind 列出的类型中，它目前不是任何类型的默认应用。", "It is not the default for any type OpenKind lists.")) {
                     ForEach(defaults) { item in
@@ -142,12 +150,38 @@ private struct AppDetail: View {
                 Button(L("关联文件类型…", "Associate File Types…")) { model.sheet = .batch(app.url) }
                     .buttonStyle(.borderedProminent)
                     .disabled(model.isApplying)
+                Button(L("解除关联…", "Remove Defaults…")) { model.presentReassign(app.url) }
+                    .disabled(model.isApplying || (model.defaultCount(of: app.url) == 0 && model.defaultSchemes(of: app.url).isEmpty))
+                    .help(L("把它默认打开的类型和链接一次交给其他应用", "Hand every type and link it opens to other apps at once"))
                 Button(L("在访达中显示", "Show in Finder")) { Associations.revealInFinder(app.url) }
                 if model.isManual(app.url) {
                     Button(L("从列表移除", "Remove from List")) { model.removeManual(app.url) }
                 }
             }
         }
+    }
+
+    private func guideNote(_ guide: GuideApp) -> some View {
+        let coverage = model.coverage(of: guide, at: app.url)
+        return HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "lightbulb").foregroundStyle(Color.accentColor)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(guide.summary).font(.callout).fixedSize(horizontal: false, vertical: true)
+                if coverage.total > 0 {
+                    HStack(spacing: 8) {
+                        Text(L("应用指南推荐的 \(coverage.total) 项中，它已默认打开 \(coverage.done) 项。",
+                               "It opens \(coverage.done) of the \(coverage.total) items the App Guide suggests."))
+                            .font(.caption).foregroundStyle(.secondary)
+                        if coverage.done < coverage.total {
+                            Button(L("设为推荐项的默认…", "Make Default for Suggestions…")) { model.sheet = .preset(guide, app.url) }
+                                .controlSize(.small)
+                                .disabled(model.isApplying)
+                        }
+                    }
+                }
+            }
+        }
+        .cardStyle()
     }
 
     private var supportedSection: some View {

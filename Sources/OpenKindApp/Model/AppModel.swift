@@ -8,6 +8,7 @@ enum Route: Hashable {
     case types(FileCategory?)
     case apps
     case schemes
+    case guide
     case history
 }
 
@@ -73,6 +74,10 @@ enum Sheet: Identifiable {
     case addExtension
     case addScheme
     case restore(RestorePlan)
+    /// Move an app's file types and links to other apps.
+    case reassign(URL)
+    /// Make an installed guide app the default for the types it suits.
+    case preset(GuideApp, URL)
 
     var id: String {
         switch self {
@@ -81,6 +86,8 @@ enum Sheet: Identifiable {
         case .addExtension: "add-extension"
         case .addScheme: "add-scheme"
         case .restore(let plan): "restore-\(plan.id)"
+        case .reassign(let app): "reassign-\(app.path)"
+        case .preset(let guide, _): "preset-\(guide.id)"
         }
     }
 }
@@ -104,12 +111,21 @@ final class AppModel {
         static let customSchemes = "customURLSchemes"
         static let manualApps = "additionalApplicationPaths"
         static let refreshOnActivate = "openkind.refreshOnActivate"
+        static let lastRoute = "openkind.lastRoute"
+        static let scanFolders = "openkind.scanFolders"
+        static let sidebarCounts = "openkind.sidebarCounts"
+        static let hideAppsWithoutDocuments = "openkind.hideAppsWithoutDocuments"
+        static let chooserShowsAll = "openkind.chooserShowsAll"
     }
 
     // MARK: Navigation
 
     var route: Route = .types(nil) {
-        didSet { if route != oldValue { search = "" } }
+        didSet {
+            guard route != oldValue else { return }
+            search = ""
+            defaults.set(route.storageValue, forKey: Keys.lastRoute)
+        }
     }
     var search = ""
     var typeScope: TypeScope = .all
@@ -126,6 +142,8 @@ final class AppModel {
     private(set) var schemes: [SchemeAssociation] = []
     private(set) var apps: [DiscoveredApplication] = []
     private(set) var loadingApps = false
+    /// Where each installed app from the guide lives, by guide id.
+    private(set) var guideLocations: [String: URL] = [:]
     private(set) var history = ChangeHistory()
     /// Changes whenever defaults are read again, so views can refresh derived data.
     private(set) var revision = 0
@@ -155,6 +173,10 @@ final class AppModel {
     func start() {
         guard !started else { return }
         started = true
+        let page = defaults.string(forKey: StartPage.key).flatMap(StartPage.init(rawValue:)) ?? .last
+        if let start = page.route ?? defaults.string(forKey: Keys.lastRoute).flatMap(Route.init(storageValue:)) {
+            route = start
+        }
         history = HistoryFile.load(from: historyURL)
         reload()
         reloadApps()
@@ -197,10 +219,14 @@ final class AppModel {
         guard !loadingApps else { return }
         loadingApps = true
         let extra = manualAppURLs + items.compactMap(\.appURL) + schemes.compactMap(\.appURL)
+        let roots = ApplicationDiscovery.standardRoots + scanFolders
         Task {
-            var found = await Task.detached(priority: .userInitiated) {
-                ApplicationDiscovery.scan(roots: ApplicationDiscovery.standardRoots, extra: extra)
+            let (scanned, located) = await Task.detached(priority: .userInitiated) { () -> ([DiscoveredApplication], [String: URL]) in
+                let found = ApplicationDiscovery.scan(roots: roots, extra: extra)
+                return (found, Self.locateGuideApps(in: found))
             }.value
+            var found = scanned
+            guideLocations = located
             // Keep apps added while the scan was running.
             for app in apps where !found.contains(where: { $0.id == app.id }) && isManual(app.url) {
                 found.append(app)
@@ -224,10 +250,15 @@ final class AppModel {
         return term.isEmpty ? schemes : schemes.filter { $0.matches(term) }
     }
 
-    var visibleApps: [DiscoveredApplication] {
+    /// `hidingAppsWithoutDocuments` leaves out apps that declare no file types
+    /// and open nothing by default, unless they were added by hand.
+    func visibleApps(hidingAppsWithoutDocuments: Bool) -> [DiscoveredApplication] {
         let term = normalizedSearch
-        guard !term.isEmpty else { return apps }
-        return apps.filter { $0.name.localizedCaseInsensitiveContains(term) || ($0.bundleIdentifier ?? "").localizedCaseInsensitiveContains(term) }
+        return apps.filter { app in
+            (!hidingAppsWithoutDocuments || app.hasDocumentDeclarations || defaultCount(of: app.url) > 0
+                || !defaultSchemes(of: app.url).isEmpty || isManual(app.url))
+                && (term.isEmpty || app.name.localizedCaseInsensitiveContains(term) || (app.bundleIdentifier ?? "").localizedCaseInsensitiveContains(term))
+        }
     }
 
     var visibleBatches: [ChangeBatch] {
@@ -361,7 +392,7 @@ final class AppModel {
         case .types: if !typeSelection.isEmpty { chooseApp(forTypes: typeSelection) }
         case .schemes: if !schemeSelection.isEmpty { chooseApp(forSchemes: schemeSelection) }
         case .apps: if let appSelection { sheet = .batch(appSelection) }
-        case .history: break
+        case .guide, .history: break
         }
     }
 
@@ -403,6 +434,38 @@ final class AppModel {
             ? L("\(outcome.applied[0]) 链接将由 \(name) 打开", "\(outcome.applied[0]) links now open with \(name)")
             : L("已将 \(outcome.applied.count) 种链接设为由 \(name) 打开", "\(outcome.applied.count) URL schemes now open with \(name)")
         report(outcome, success: success, nothingToDo: L("所选链接已由 \(name) 打开", "The selected links already open with \(name)"))
+    }
+
+    /// Writes many types and links at once, each to its own app, as one batch
+    /// in the history. Keys are extensions and scheme names. Used to move an
+    /// app's defaults elsewhere and to apply a guide app's suggestions.
+    func assign(types typeTargets: [String: URL], schemes schemeTargets: [String: URL]) async -> ApplyOutcome {
+        let typesByApp = Dictionary(grouping: typeTargets, by: { $0.value.standardizedFileURL.path }).mapValues { Set($0.map { $0.key }) }
+        let schemesByApp = Dictionary(grouping: schemeTargets, by: { $0.value.standardizedFileURL.path }).mapValues { Set($0.map { $0.key }) }
+        let systemTypes = Set(typeTargets.keys.map { item($0)?.type?.identifier ?? $0 })
+        let outcome = await perform { batch in
+            var total = ApplyOutcome()
+            progress = WorkProgress(done: 0, total: systemTypes.count + schemeTargets.count)
+            for path in typesByApp.keys.sorted() {
+                let keys = typesByApp[path] ?? []
+                let part = await write(items.filter { keys.contains($0.ext) }, to: URL(fileURLWithPath: path), source: .batch, batchID: batch)
+                merge(part, into: &total)
+                if total.blocked != nil || !total.failed.isEmpty || total.stopped { return total }
+            }
+            for path in schemesByApp.keys.sorted() {
+                let names = schemesByApp[path] ?? []
+                let part = await write(schemes.filter { names.contains($0.scheme) }, to: URL(fileURLWithPath: path), source: .batch, batchID: batch)
+                merge(part, into: &total)
+                if total.blocked != nil || !total.failed.isEmpty || total.stopped { return total }
+            }
+            return total
+        }
+        let targets = Set(outcome.records.map { $0.new.path })
+        let success = targets.count == 1
+            ? L("已将 \(outcome.applied.count) 项改为由 \(outcome.records[0].new.name) 打开", "\(outcome.applied.count) items now open with \(outcome.records[0].new.name)")
+            : L("已将 \(outcome.applied.count) 项改为由 \(targets.count) 个应用打开", "\(outcome.applied.count) items now open with \(targets.count) different apps")
+        report(outcome, success: success, nothingToDo: L("所选项目已是这些应用打开", "The selected items already open with those apps"))
+        return outcome
     }
 
     func requestStop() {
@@ -462,7 +525,8 @@ final class AppModel {
         }
         let byExtension = Dictionary(pending.map { ($0.ext, $0) }, uniquingKeysWith: { first, _ in first })
         let newApp = AppReference(url: app)
-        progress = WorkProgress(done: 0, total: groups.count)
+        // A caller writing to several apps sets the total for all of them.
+        if progress == nil { progress = WorkProgress(done: 0, total: groups.count) }
         for group in groups {
             if stopRequested { outcome.stopped = true; break }
             guard let first = group.first, let item = byExtension[first], let type = item.type else { continue }
@@ -498,7 +562,7 @@ final class AppModel {
             return outcome
         }
         let newApp = AppReference(url: app)
-        progress = WorkProgress(done: 0, total: pending.count)
+        if progress == nil { progress = WorkProgress(done: 0, total: pending.count) }
         for item in pending {
             if stopRequested { outcome.stopped = true; break }
             let error = await Associations.setDefault(app, forScheme: item.scheme)
@@ -654,6 +718,77 @@ final class AppModel {
         reload()
     }
 
+    /// Folders the user added to the app scan, besides the standard ones.
+    var scanFolders: [URL] {
+        (defaults.stringArray(forKey: Keys.scanFolders) ?? []).map { URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL }
+    }
+
+    func addScanFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.prompt = L("添加", "Add")
+        panel.message = L("OpenKind 会在这些文件夹及其子文件夹中查找应用。", "OpenKind looks for apps in these folders and the folders inside them.")
+        guard panel.runModal() == .OK else { return }
+        var paths = defaults.stringArray(forKey: Keys.scanFolders) ?? []
+        let standard = Set(ApplicationDiscovery.standardRoots.map(\.standardizedFileURL.path))
+        for url in panel.urls {
+            let path = url.standardizedFileURL.path
+            if !paths.contains(path) && !standard.contains(path) { paths.append(path) }
+        }
+        defaults.set(paths, forKey: Keys.scanFolders)
+        reloadApps()
+    }
+
+    func removeScanFolder(_ folder: URL) {
+        let path = folder.standardizedFileURL.path
+        defaults.set((defaults.stringArray(forKey: Keys.scanFolders) ?? []).filter { $0 != path }, forKey: Keys.scanFolders)
+        reloadApps()
+    }
+
+    /// Finds each guide app among the scanned apps, then anywhere Launch
+    /// Services knows of, such as Archive Utility inside CoreServices.
+    nonisolated static func locateGuideApps(in apps: [DiscoveredApplication]) -> [String: URL] {
+        var result: [String: URL] = [:]
+        for guide in AppGuide.apps {
+            if let app = apps.first(where: { guide.hasBundleIdentifier($0.bundleIdentifier) }) {
+                result[guide.id] = app.url
+                continue
+            }
+            for identifier in guide.bundleIdentifiers {
+                if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) {
+                    result[guide.id] = url.standardizedFileURL
+                    break
+                }
+            }
+        }
+        return result
+    }
+
+    /// Files dropped on the window select their types and ask for an app;
+    /// dropped apps join the app list.
+    @discardableResult
+    func handleDrop(_ urls: [URL]) -> Bool {
+        guard !isApplying, sheet == nil, !urls.isEmpty else { return false }
+        let droppedApps = urls.filter { $0.pathExtension.lowercased() == "app" }
+        let files = urls.filter { $0.pathExtension.lowercased() != "app" && !$0.hasDirectoryPath }
+        droppedApps.forEach(include)
+        guard !files.isEmpty else { return !droppedApps.isEmpty }
+        let extensions = Set(files.compactMap { FileCatalog.normalize($0.pathExtension) })
+        guard !extensions.isEmpty else {
+            show(L("拖入的文件没有扩展名，无法按类型设置打开方式。", "The dropped files have no extension, so there is no type to set."), error: true)
+            return !droppedApps.isEmpty
+        }
+        let unknown = extensions.filter { item($0) == nil }
+        if !unknown.isEmpty { rememberExtensions(unknown.sorted()) }
+        typeScope = .all
+        route = .types(nil)
+        typeSelection = extensions
+        chooseApp(forTypes: extensions)
+        return true
+    }
+
     private var manualAppURLs: [URL] {
         (defaults.stringArray(forKey: Keys.manualApps) ?? []).map { URL(fileURLWithPath: $0).standardizedFileURL }
     }
@@ -682,6 +817,9 @@ final class AppModel {
         if !apps.contains(where: { $0.id == app.id }) {
             apps.append(app)
             apps.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }
+        for guide in AppGuide.apps where guideLocations[guide.id] == nil && guide.hasBundleIdentifier(app.bundleIdentifier) {
+            guideLocations[guide.id] = app.url
         }
         route = .apps
         appSelection = app.url

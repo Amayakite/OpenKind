@@ -8,6 +8,7 @@ struct AppChooser: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let request: AppChooserRequest
+    @AppStorage(AppModel.Keys.chooserShowsAll) private var startWithAll = false
     @State private var search = ""
     @State private var selection: URL?
     @State private var showAll = false
@@ -108,7 +109,7 @@ struct AppChooser: View {
         }
         .frame(width: 520, height: 560)
         .onAppear {
-            if request.recommended.isEmpty { showAll = true }
+            if request.recommended.isEmpty || startWithAll { showAll = true }
             selection = request.current
         }
     }
@@ -119,12 +120,7 @@ struct AppChooser: View {
     }
 
     private func pickInFinder() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.application]
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.prompt = L("选择", "Choose")
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        choose(url.standardizedFileURL)
+        if let url = ApplicationPicker.choose() { choose(url) }
     }
 }
 

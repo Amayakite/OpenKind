@@ -28,7 +28,13 @@ struct RootView: View {
             case .addExtension: AddEntrySheet(kind: .fileExtension)
             case .addScheme: AddEntrySheet(kind: .urlScheme)
             case .restore(let plan): RestoreView(plan: plan)
+            case .reassign(let app): AssignmentView(mode: .replace(app))
+            case .preset(let guide, let app): AssignmentView(mode: .preset(guide, app))
             }
+        }
+        // Drop files to choose how their kind opens, or apps to add them.
+        .dropDestination(for: URL.self) { urls, _ in
+            model.handleDrop(urls)
         }
         .alert(model.alert?.title ?? "", isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } }),
                presenting: model.alert) { _ in
@@ -53,6 +59,7 @@ struct RootView: View {
         case .types(let category): TypesView(category: category)
         case .apps: AppsView()
         case .schemes: SchemesView()
+        case .guide: GuideView()
         case .history: HistoryView()
         }
     }
@@ -62,6 +69,7 @@ struct RootView: View {
         case .types(let category): category?.localizedName ?? L("文件类型", "File Types")
         case .apps: L("应用", "Applications")
         case .schemes: L("链接协议", "URL Schemes")
+        case .guide: L("应用指南", "App Guide")
         case .history: L("变更记录", "Change History")
         }
     }
@@ -71,6 +79,7 @@ struct RootView: View {
         case .types: L("为每种文件选择打开方式", "Choose how each kind of file opens")
         case .apps: model.loadingApps ? L("正在查找应用…", "Finding apps…") : L("\(model.apps.count) 个应用", "\(model.apps.count) apps")
         case .schemes: L("选择处理链接的应用", "Choose which app opens each kind of link")
+        case .guide: L("常用应用适合打开什么文件", "What common apps are good at opening")
         case .history: L("\(model.history.records.count) 次更改", "\(model.history.records.count) changes")
         }
     }
@@ -80,6 +89,7 @@ struct RootView: View {
         case .types: L("搜索扩展名、类型或应用", "Search extensions, kinds or apps")
         case .apps: L("搜索应用", "Search apps")
         case .schemes: L("搜索协议或应用", "Search schemes or apps")
+        case .guide: L("搜索应用、用途或扩展名", "Search apps, uses or extensions")
         case .history: L("搜索记录", "Search history")
         }
     }
@@ -106,7 +116,7 @@ struct RootView: View {
                 switch model.route {
                 case .types: model.sheet = .addExtension
                 case .schemes: model.sheet = .addScheme
-                case .apps: model.chooseApplicationToInclude()
+                case .apps, .guide: model.chooseApplicationToInclude()
                 case .history: model.importBackup()
                 }
             }
@@ -118,6 +128,7 @@ struct RootView: View {
 
 private struct Sidebar: View {
     @Environment(AppModel.self) private var model
+    @AppStorage(AppModel.Keys.sidebarCounts) private var showCounts = true
 
     var body: some View {
         List(selection: Binding<Route?>(get: { model.route }, set: { if let value = $0 { model.route = value } })) {
@@ -134,6 +145,8 @@ private struct Sidebar: View {
                     .tag(Route.apps)
                 row(L("链接协议", "URL Schemes"), symbol: "link", count: model.schemes.count)
                     .tag(Route.schemes)
+                row(L("应用指南", "App Guide"), symbol: "sparkles.rectangle.stack", count: 0)
+                    .tag(Route.guide)
             }
             Section(L("记录", "Records")) {
                 row(L("变更记录", "Change History"), symbol: "clock.arrow.circlepath", count: model.history.batches.count)
@@ -157,7 +170,7 @@ private struct Sidebar: View {
 
     private func row(_ title: String, symbol: String, count: Int) -> some View {
         Label(title, systemImage: symbol)
-            .badge(count)
+            .badge(showCounts ? count : 0)
     }
 }
 

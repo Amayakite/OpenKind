@@ -67,7 +67,9 @@ OPENKIND_INSTALL_TARGET=/tmp/OpenKind-test/OpenKind.app \
   /tmp/OpenKind-test/OpenKind.app/Contents/MacOS/OpenKind
 ```
 
-JSON 中 DMG 和 `SHA256SUMS.txt` 的 `browser_download_url` 可以是本地 HTTP 服务（如 `python3 -m http.server`）的地址。
+JSON 中 DMG 和 `SHA256SUMS.txt` 的 `browser_download_url` 可以是本地 HTTP 服务（如 `python3 -m http.server`）的地址。JSON 可以是单个 release（`releases/latest` 的格式），也可以是 release 数组（`releases` 列表的格式）；数组时取最新的可用版本，打开“接收测试版”后预发布版本也算在内。
+
+“接收测试版”关闭时，OpenKind 读取 `releases/latest`，GitHub 不会在其中返回预发布版本；打开后读取最近 20 个 release，取其中版本号最高、带 DMG 的一个。
 
 ## 签名与公证
 

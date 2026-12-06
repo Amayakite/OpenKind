@@ -28,6 +28,10 @@ struct OpenKindApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    @MainActor func applicationWillFinishLaunching(_ notification: Notification) {
+        Preferences.applyAtLaunch()
+    }
+
     /// OpenKind has one window; closing it ends the session.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }

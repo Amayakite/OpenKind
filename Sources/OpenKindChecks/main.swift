@@ -47,6 +47,9 @@ do {
     try runBackupChecks()
     try runReleaseChecks()
     runSchemeChecks()
+    runGuideChecks()
+    runReassignmentChecks()
+    try runBetaFeedChecks()
 } catch {
     fputs("FAIL: \(error)\n", stderr)
     exit(1)
