@@ -4,7 +4,9 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [0.8.0] - 2026-12-05
+
+这一版让 OpenKind 更容易上手：可以一次解除某个应用的全部默认关联，有一份常用应用指南帮你挑选打开方式，设置也补齐了外观、语言和启动页面等常用选项。
 
 ### 新增
 
@@ -91,7 +93,7 @@
 - 首个公开版本：按文件类型或按应用查看和更改默认打开方式，添加自定义扩展名。
 - GitHub Actions 自动构建通用版本并发布。
 
-[Unreleased]: https://github.com/Amayakite/OpenKind/compare/v0.7.0...HEAD
+[0.8.0]: https://github.com/Amayakite/OpenKind/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Amayakite/OpenKind/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Amayakite/OpenKind/compare/v0.4.1...v0.6.0
 [0.4.1]: https://github.com/Amayakite/OpenKind/compare/v0.4.0...v0.4.1
